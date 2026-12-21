@@ -34,6 +34,25 @@ describe("checkUrl", () => {
     expect(checkUrl("https://notmysite.com/x", ["mysite.com"]).ok).toBe(true);
   });
 
+  it.each([
+    "https://developer.mozilla.org/en-US/docs/Web/API/fetch",
+    "https://nodejs.org/api/fs.html",
+    "https://docs.stripe.com/api/charges",
+    "https://api.flutter.dev/flutter/widgets/Container-class.html",
+    "https://github.com/actions/checkout",
+    "https://stripe.com/docs/payments/checkout",
+    "https://docs.aws.amazon.com/accounts/latest/reference/welcome.html",
+    "https://en.wikipedia.org/wiki/Redacted",
+  ])("keeps docs pages that only look like an API, account or redaction: %s", (u) => expect(checkUrl(u).ok).toBe(true));
+
+  it.each([
+    ["https://example.com/api/v1/items", "API call, not a document"],
+    ["https://en.wikipedia.org/w/api.php", "API call, not a document"],
+    ["https://github.com/login", "account or signup page"],
+    ["https://gitlab.com/users/sign_in", "account or signup page"],
+    ["https://example.com/docs/%5BREDACTED%5D", "redacted in the transcript"],
+  ])("drops %s", (u, reason) => expect(checkUrl(u)).toEqual({ ok: false, reason }));
+
   it("unwraps reader proxies to the real page", () => {
     expect(checkUrl("https://r.jina.ai/https://docs.expo.dev/eas")).toEqual({ ok: true, url: "https://docs.expo.dev/eas" });
   });

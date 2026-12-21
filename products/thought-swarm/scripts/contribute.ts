@@ -89,7 +89,8 @@ console.log(`New digests would cost the swarm about $${(fresh.length * COST_PER_
 console.log("Plan written to contribute-plan.tsv.");
 if (!send) {
   console.log("Dry run: nothing sent. Read the plan: each page is public, but together they show what you were researching.");
-  console.log("Delete any rows you'd rather keep to yourself, then: --file contribute-plan.tsv --send");
+  console.log("Delete any rows you'd rather keep to yourself, then re-run with only: --file contribute-plan.tsv --send");
+  console.log("(Leave out --from-claude on that run, or the rows you deleted come back.)");
   process.exit(0);
 }
 
