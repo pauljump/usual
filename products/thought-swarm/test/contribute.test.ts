@@ -20,11 +20,41 @@ describe("checkUrl", () => {
     ["http://localhost:3000/", "not a public page"],
     ["https://203.0.113.5/docs", "IP address or custom port"],
     ["not a url", "not a URL"],
+    ["https://gist.github.com/<REDACTED>/abc", "redacted in the transcript"],
+    ["https://job-boards.greenhouse.io/acme/jobs/123", "job posting"],
+    ["https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=x", "API call, not a document"],
+    ["https://api.github.com/repos/a/b", "API call, not a document"],
+    ["https://pubmed.ncbi.nlm.nih.gov/?term=hypotonia", "search, not a document"],
+    ["https://github.com/search?type=code", "search, not a document"],
+    ["https://www.example.com/signup/plan", "account or signup page"],
   ])("drops %s", (u, reason) => expect(checkUrl(u)).toEqual({ ok: false, reason }));
 
   it("drops the contributor's own sites, subdomains included", () => {
     expect(checkUrl("https://app.mysite.com/x", ["mysite.com"]).ok).toBe(false);
     expect(checkUrl("https://notmysite.com/x", ["mysite.com"]).ok).toBe(true);
+  });
+
+  it.each([
+    "https://developer.mozilla.org/en-US/docs/Web/API/fetch",
+    "https://nodejs.org/api/fs.html",
+    "https://docs.stripe.com/api/charges",
+    "https://api.flutter.dev/flutter/widgets/Container-class.html",
+    "https://github.com/actions/checkout",
+    "https://stripe.com/docs/payments/checkout",
+    "https://docs.aws.amazon.com/accounts/latest/reference/welcome.html",
+    "https://en.wikipedia.org/wiki/Redacted",
+  ])("keeps docs pages that only look like an API, account or redaction: %s", (u) => expect(checkUrl(u).ok).toBe(true));
+
+  it.each([
+    ["https://example.com/api/v1/items", "API call, not a document"],
+    ["https://en.wikipedia.org/w/api.php", "API call, not a document"],
+    ["https://github.com/login", "account or signup page"],
+    ["https://gitlab.com/users/sign_in", "account or signup page"],
+    ["https://example.com/docs/%5BREDACTED%5D", "redacted in the transcript"],
+  ])("drops %s", (u, reason) => expect(checkUrl(u)).toEqual({ ok: false, reason }));
+
+  it("unwraps reader proxies to the real page", () => {
+    expect(checkUrl("https://r.jina.ai/https://docs.expo.dev/eas")).toEqual({ ok: true, url: "https://docs.expo.dev/eas" });
   });
 
   it("normalizes so duplicates collapse", () => {
@@ -45,6 +75,7 @@ describe("fetchedUrls", () => {
 
   it("reads plain lists", () => {
     expect(listedUrls("# mine\nhttps://a.dev/x  note\n\nhttps://b.dev\n")).toEqual(["https://a.dev/x", "https://b.dev"]);
+    expect(listedUrls("status\ttimes_read\turl\nnew\t3\thttps://a.dev/x\n")).toEqual(["https://a.dev/x"]);
   });
 });
 

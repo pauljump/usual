@@ -23,12 +23,28 @@ const BLOCKED_HOSTS = [
   "ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "ts.net",
 ];
 const BLOCKED_PATHS: [string, RegExp][] = [["developer.apple.com", /^\/forums(\/|$)/]];
+// Job boards: one posting is public, but the list of them is someone's job search.
+const PERSONAL_HOSTS = ["greenhouse.io", "lever.co", "myworkdayjobs.com", "ashbyhq.com", "workable.com", "smartrecruiters.com"];
+const SEARCH_PARAM = /^(q|query|term|search|s|keyword|keywords)$/i;
+// A site's own account pages: matched on the first path segment of a short path
+// only, so docs pages like /docs/payments/checkout or github.com/actions/checkout stay.
+const ACCOUNT_PATH = /^(signup|sign-up|sign_up|login|log-in|signin|sign-in|sign_in|register|account|accounts|checkout|subscribe|cart)$/i;
+const LOGIN_PAGE = /^(signup|sign-up|sign_up|login|log-in|signin|sign-in|sign_in)$/i;
+// Endpoints, not documents. Narrow on purpose: /api/ alone is MDN, Node and Stripe docs.
+const API_PATH = /\/api\/v\d+(\/|$)|\/rest\/api\/|\/webservices\/|\/graphql(\/|$)|\/api\.php$/i;
+// How transcript redaction marks a removed value, raw or percent-encoded.
+const REDACTED = /<redacted>|\[redacted\]|%3credacted%3e|%5bredacted%5d/i;
 const SECRET_PARAM = /(^|_|-)(token|key|apikey|secret|sig|signature|auth|password|passwd|pwd|session|sid|code|credential|jwt|otp)s?($|_|-)|^x-amz-|^x-goog-/i;
 
 export type Verdict = { ok: true; url: string } | { ok: false; reason: string };
 
 export function checkUrl(raw: string, extraBlockedHosts: string[] = []): Verdict {
-  if (!URL.canParse(raw.trim())) return { ok: false, reason: "not a URL" };
+  raw = raw.trim();
+  // Reader proxies wrap the real page: https://r.jina.ai/https://example.com/x
+  const wrapped = raw.match(/^https?:\/\/r\.jina\.ai\/(https?:\/\/.+)$/i);
+  if (wrapped) raw = wrapped[1];
+  if (!URL.canParse(raw)) return { ok: false, reason: "not a URL" };
+  if (REDACTED.test(raw)) return { ok: false, reason: "redacted in the transcript" };
   let url: string;
   try {
     url = normalizeUrl(raw);
@@ -44,6 +60,12 @@ export function checkUrl(raw: string, extraBlockedHosts: string[] = []): Verdict
   if (extraBlockedHosts.map((h) => h.toLowerCase().replace(/^www\./, "")).some(onHost)) return { ok: false, reason: "your excluded site" };
   if (BLOCKED_PATHS.some(([h, p]) => onHost(h) && p.test(u.pathname))) return { ok: false, reason: "excluded site" };
   if ([...u.searchParams.keys()].some((k) => SECRET_PARAM.test(k))) return { ok: false, reason: "looks like it carries a secret" };
+  if (PERSONAL_HOSTS.some(onHost) || /^\/jobs(\/|$)/.test(u.pathname) && onHost("linkedin.com")) return { ok: false, reason: "job posting" };
+  // api.* hosts are endpoints, except reference sites like api.flutter.dev that serve .html pages.
+  if (host.startsWith("api.") && !/\.html?$/i.test(u.pathname) || API_PATH.test(u.pathname)) return { ok: false, reason: "API call, not a document" };
+  if ([...u.searchParams.keys()].some((k) => SEARCH_PARAM.test(k)) || /\/search$/i.test(u.pathname)) return { ok: false, reason: "search, not a document" };
+  const segs = u.pathname.split("/").filter(Boolean);
+  if (segs.length && segs.length <= 2 && ACCOUNT_PATH.test(segs[0]) || LOGIN_PAGE.test(segs.at(-1) ?? "")) return { ok: false, reason: "account or signup page" };
   if (u.pathname.split("/").some(looksLikeToken)) return { ok: false, reason: "looks like a private link" };
   return { ok: true, url };
 }
@@ -72,6 +94,8 @@ export function fetchedUrls(line: string): string[] {
 }
 
 // A plain URL list: one URL per line; blank lines and # comments are ignored.
+// A contribute-plan.tsv works too: the first http(s) field on each line is used.
 export function listedUrls(text: string): string[] {
-  return text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => l.split(/\s+/)[0]);
+  return text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
+    .flatMap((l) => l.split(/\s+/).filter((f) => /^https?:\/\//i.test(f)).slice(0, 1));
 }
